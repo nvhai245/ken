@@ -10,7 +10,8 @@ with GTK 4 and libadwaita. All media work is done by bundled `ffmpeg` /
   per-track mute, hide and volume (0–200 %), with undo/redo
 - **Export range**: drag the start and end handles under the time ruler (or press
   <kbd>I</kbd> / <kbd>O</kbd> at the playhead) to export only part of the timeline
-- **Live preview** with synchronized audio, and frame scrubbing while paused
+- **Live preview** with synchronized audio and frame scrubbing: moving the
+  playhead during playback shows frames as you drag, then plays on from there
 - **Export** the timeline (or the selected range) into one file: keep a source's original format, or use
   MP4 (H.264/AAC) for video or MP3 for audio-only projects
 

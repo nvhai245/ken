@@ -16,6 +16,10 @@ pub enum Change {
     Project,
     /// The user moved the playhead.
     Seek,
+    /// The user started dragging the playhead.
+    ScrubStart,
+    /// The playhead drag finished.
+    ScrubEnd,
     /// The selected clip changed.
     Selection,
     /// Zoom / snapping / scroll changed (redraw only).

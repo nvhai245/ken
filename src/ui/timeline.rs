@@ -600,6 +600,12 @@ impl Timeline {
                 tl.drag_end();
             }
         });
+        let weak = Rc::downgrade(self);
+        drag.connect_cancel(move |_, _| {
+            if let Some(tl) = weak.upgrade() {
+                tl.drag_end();
+            }
+        });
         self.area.add_controller(drag);
 
         // Hover cursor.
@@ -714,7 +720,7 @@ impl Timeline {
             ia.start = (x, y);
             ia.guide = None;
             ia.before = None;
-            ia.drag = Drag::Scrub;
+            ia.drag = Drag::None;
         }
         match hit {
             Hit::Clip { clip, part } => {
@@ -743,7 +749,7 @@ impl Timeline {
             }
             Hit::Lane => {
                 self.shared.select(None);
-                self.shared.set_playhead(self.x_to_time(x));
+                self.start_scrub(x);
             }
             Hit::Range(end) => {
                 let project = self.shared.state.borrow().project.clone();
@@ -755,8 +761,14 @@ impl Timeline {
                 };
                 ia.before = Some(project);
             }
-            Hit::Ruler | Hit::Outside => self.shared.set_playhead(self.x_to_time(x)),
+            Hit::Ruler | Hit::Outside => self.start_scrub(x),
         }
+    }
+
+    fn start_scrub(&self, x: f64) {
+        self.ia.borrow_mut().drag = Drag::Scrub;
+        self.shared.notify(Change::ScrubStart);
+        self.shared.set_playhead(self.x_to_time(x));
     }
 
     fn drag_update(&self, dx: f64, dy: f64, shift: bool) {
@@ -858,13 +870,15 @@ impl Timeline {
     }
 
     fn drag_end(&self) {
-        let before = {
+        let (drag, before) = {
             let mut ia = self.ia.borrow_mut();
-            ia.drag = Drag::None;
             ia.guide = None;
-            ia.before.take()
+            (std::mem::replace(&mut ia.drag, Drag::None), ia.before.take())
         };
         self.area.set_cursor_from_name(None);
+        if let Drag::Scrub = drag {
+            self.shared.notify(Change::ScrubEnd);
+        }
         if let Some(before) = before {
             self.shared.commit_from(&before);
         }
