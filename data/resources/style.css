@@ -1,0 +1,46 @@
+/* Ken – custom styling on top of libadwaita */
+
+.preview-surface {
+  background-color: black;
+  border-radius: 12px;
+}
+
+.preview-placeholder {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.timecode {
+  font-family: monospace;
+  font-feature-settings: "tnum";
+}
+
+.timeline-pane {
+  background-color: var(--view-bg-color);
+}
+
+.timeline-toolbar {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.track-headers {
+  border-right: 1px solid var(--border-color);
+}
+
+.track-header {
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid alpha(currentColor, 0.06);
+}
+
+.track-header.hidden-track label {
+  opacity: 0.55;
+}
+
+.media-thumb {
+  border-radius: 6px;
+  background-color: black;
+}
+
+.media-panel {
+  padding: 12px;
+}

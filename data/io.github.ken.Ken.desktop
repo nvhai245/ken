@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Ken
+GenericName=Video Trimmer
+Comment=Trim and merge video and audio files
+Exec=ken %F
+Icon=io.github.ken.Ken
+Terminal=false
+Type=Application
+Categories=AudioVideo;Video;AudioVideoEditing;GTK;GNOME;
+Keywords=video;audio;trim;cut;merge;join;editor;ffmpeg;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;audio/mpeg;audio/flac;audio/x-wav;audio/ogg;audio/mp4;audio/aac;
+StartupNotify=true
+DBusActivatable=false

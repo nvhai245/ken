@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/io/github/ken/Ken">
+    <file>style.css</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/ken-snap-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/ken-track-symbolic.svg</file>
+  </gresource>
+</gresources>

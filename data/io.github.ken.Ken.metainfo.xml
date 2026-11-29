@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ken.Ken</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Ken</name>
+  <summary>Trim and merge video and audio files</summary>
+  <description>
+    <p>
+      Ken is a small, focused tool that does one job: trim and merge media.
+      Import up to five video or audio files, arrange them on a five-track
+      timeline, trim them with snapping, and export a single merged file.
+    </p>
+    <ul>
+      <li>Supports every format FFmpeg can read</li>
+      <li>Drag, trim, mute, hide and adjust the volume of tracks</li>
+      <li>Live preview with synchronized audio</li>
+      <li>Export to MP4 / MP3 or keep the original format</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.ken.Ken.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-11-29"/>
+  </releases>
+</component>
