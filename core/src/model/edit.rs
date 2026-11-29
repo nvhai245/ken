@@ -103,6 +103,49 @@ impl Project {
         Ok(self.tracks[ti].clips.remove(ci))
     }
 
+    /// Drag the start of the export range, keeping it before the end.
+    pub fn set_range_start(&mut self, t: Time) {
+        let (_, end) = self.export_range();
+        // Forget a stored end that is currently being ignored as invalid.
+        if self.range_out.is_some_and(|o| o.min(self.duration()) != end) {
+            self.range_out = None;
+        }
+        let t = t.min(end - MIN_CLIP).clamp_min(Time::ZERO);
+        self.range_in = (t > Time::ZERO).then_some(t);
+    }
+
+    /// Drag the end of the export range, keeping it after the start. At the end
+    /// of the timeline it goes back to following the timeline.
+    pub fn set_range_end(&mut self, t: Time) {
+        let (start, _) = self.export_range();
+        if self.range_in.is_some_and(|i| i != start) {
+            self.range_in = None;
+        }
+        let t = t.max(start + MIN_CLIP).min(self.duration());
+        self.range_out = (t < self.duration()).then_some(t);
+    }
+
+    /// Start the export range at `t`; an end at or before `t` is reset.
+    pub fn mark_range_start(&mut self, t: Time) {
+        if t >= self.export_range().1 {
+            self.range_out = None;
+        }
+        self.set_range_start(t);
+    }
+
+    /// End the export range at `t`; a start at or after `t` is reset.
+    pub fn mark_range_end(&mut self, t: Time) {
+        if t <= self.export_range().0 {
+            self.range_in = None;
+        }
+        self.set_range_end(t);
+    }
+
+    pub fn clear_range(&mut self) {
+        self.range_in = None;
+        self.range_out = None;
+    }
+
     /// Times things snap to: zero, the playhead and every clip edge (except
     /// those of `exclude`).
     pub fn snap_targets(&self, exclude: Option<ClipId>, playhead: Time) -> Vec<Time> {
@@ -288,6 +331,79 @@ mod tests {
         assert!(!p.track_has_video(NUM_TRACKS));
         p.move_clip(clip, 1, s(5)).unwrap();
         assert!(!p.track_has_video(0) && p.track_has_video(1));
+    }
+
+    #[test]
+    fn export_range_defaults_and_clamping() {
+        let mut p = Project::new();
+        // Nothing to mark on an empty timeline.
+        p.mark_range_start(s(1));
+        p.mark_range_end(s(2));
+        assert_eq!((p.range_in, p.range_out), (None, None));
+
+        let m = p.add_media(info("a.mp4", 10, true)).unwrap();
+        let a = p.add_clip(0, m, s(0)).unwrap();
+        assert_eq!(p.export_range(), (s(0), s(10)));
+        assert!(!p.has_partial_range());
+
+        // An untouched end follows the timeline.
+        p.set_range_start(s(2));
+        let b = p.add_clip(0, m, s(10)).unwrap();
+        assert_eq!(p.export_range(), (s(2), s(20)));
+
+        // The handles can't cross.
+        p.set_range_end(s(0));
+        assert_eq!(p.export_range(), (s(2), s(2) + MIN_CLIP));
+        p.set_range_end(s(8));
+        p.set_range_start(s(30));
+        assert_eq!(p.export_range(), (s(8) - MIN_CLIP, s(8)));
+
+        // Dragging back to the edges restores the defaults.
+        p.set_range_start(Time::from_secs(-3));
+        p.set_range_end(s(99));
+        assert_eq!((p.range_in, p.range_out), (None, None));
+
+        // A range left beyond the timeline is ignored, then replaced on edit.
+        p.set_range_start(s(12));
+        p.set_range_end(s(15));
+        p.remove_clip(b).unwrap();
+        assert_eq!(p.export_range(), (s(0), s(10)));
+        p.set_range_end(s(6));
+        assert_eq!((p.range_in, p.range_out), (None, Some(s(6))));
+        assert!(p.clip(a).is_some());
+    }
+
+    #[test]
+    fn marking_past_the_other_end_resets_it() {
+        let mut p = Project::new();
+        let m = p.add_media(info("a.mp4", 10, true)).unwrap();
+        p.add_clip(0, m, s(0)).unwrap();
+        p.mark_range_start(s(2));
+        p.mark_range_end(s(4));
+        p.mark_range_start(s(6));
+        assert_eq!(p.export_range(), (s(6), s(10)));
+        p.mark_range_end(s(3));
+        assert_eq!(p.export_range(), (s(0), s(3)));
+        p.clear_range();
+        assert!(!p.has_partial_range());
+    }
+
+    #[test]
+    fn cropping_trims_and_shifts_clips() {
+        let mut p = Project::new();
+        let m = p.add_media(info("a.mp4", 10, true)).unwrap();
+        let a = p.add_clip(0, m, s(0)).unwrap();
+        p.add_clip(0, m, s(20)).unwrap(); // outside the range
+        let c = p.add_clip(1, m, s(5)).unwrap();
+        p.set_range_start(s(3));
+        p.set_range_end(s(8));
+        let q = p.cropped_to_range();
+        assert_eq!(q.clips().count(), 2);
+        let a = q.clip(a).unwrap();
+        assert_eq!((a.start, a.src_in, a.src_out), (s(0), s(3), s(8)));
+        let c = q.clip(c).unwrap();
+        assert_eq!((c.start, c.src_in, c.src_out), (s(2), s(0), s(3)));
+        assert!(!q.has_partial_range());
     }
 
     #[test]

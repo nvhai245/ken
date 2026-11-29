@@ -8,8 +8,10 @@ with GTK 4 and libadwaita. All media work is done by bundled `ffmpeg` /
 - **5-track timeline**: drag clips left/right and between tracks, trim either edge,
   snapping to clip edges and the playhead (hold <kbd>Shift</kbd> to bypass), and
   per-track mute, hide and volume (0–200 %), with undo/redo
+- **Export range**: drag the start and end handles under the time ruler (or press
+  <kbd>I</kbd> / <kbd>O</kbd> at the playhead) to export only part of the timeline
 - **Live preview** with synchronized audio, and frame scrubbing while paused
-- **Export** everything into one file: keep a source's original format, or use
+- **Export** the timeline (or the selected range) into one file: keep a source's original format, or use
   MP4 (H.264/AAC) for video or MP3 for audio-only projects
 
 Compositing rule: the top-most visible track wins (every clip is letterboxed to
@@ -25,6 +27,8 @@ tracks is mixed.
 | <kbd>Home</kbd> / <kbd>End</kbd> | Go to start / end |
 | <kbd>Delete</kbd> | Delete selected clip |
 | <kbd>S</kbd> | Toggle snapping |
+| <kbd>I</kbd> / <kbd>O</kbd> | Start / end the export range at the playhead |
+| <kbd>Alt</kbd>+<kbd>X</kbd> | Reset the export range |
 | <kbd>Ctrl</kbd>+scroll | Zoom timeline |
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>E</kbd> | Import / Export |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo / Redo |

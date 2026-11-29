@@ -114,6 +114,10 @@ impl std::error::Error for EditError {}
 pub struct Project {
     pub media: Vec<MediaItem>,
     pub tracks: Vec<Track>,
+    /// Export range start; `None` = start of the timeline.
+    pub range_in: Option<Time>,
+    /// Export range end; `None` = follows the end of the timeline.
+    pub range_out: Option<Time>,
     next_id: u32,
 }
 
@@ -128,6 +132,8 @@ impl Project {
         Self {
             media: Vec::new(),
             tracks: vec![Track::default(); NUM_TRACKS],
+            range_in: None,
+            range_out: None,
             next_id: 1,
         }
     }
@@ -201,6 +207,45 @@ impl Project {
 
     pub fn duration(&self) -> Time {
         self.clips().map(|(_, c)| c.end()).max().unwrap_or(Time::ZERO)
+    }
+
+    /// `(start, end)` of the part of the timeline that gets exported. A stored
+    /// range that no longer fits the timeline (e.g. after deleting clips)
+    /// falls back to the whole timeline.
+    pub fn export_range(&self) -> (Time, Time) {
+        let duration = self.duration();
+        let start = self.range_in.unwrap_or(Time::ZERO);
+        let end = self.range_out.map_or(duration, |t| t.min(duration));
+        if start < end {
+            (start, end)
+        } else {
+            (Time::ZERO, duration)
+        }
+    }
+
+    /// Whether only part of the timeline gets exported.
+    pub fn has_partial_range(&self) -> bool {
+        self.export_range() != (Time::ZERO, self.duration())
+    }
+
+    /// A copy holding only what lies within [`Self::export_range`], shifted so
+    /// that the range starts at zero.
+    pub fn cropped_to_range(&self) -> Project {
+        let (start, end) = self.export_range();
+        let mut out = self.clone();
+        out.range_in = None;
+        out.range_out = None;
+        for track in &mut out.tracks {
+            track.clips.retain(|c| c.end() > start && c.start < end);
+            for c in &mut track.clips {
+                let head = (start - c.start).clamp_min(Time::ZERO);
+                let tail = (c.end() - end).clamp_min(Time::ZERO);
+                c.src_in += head;
+                c.src_out -= tail;
+                c.start = (c.start - start).clamp_min(Time::ZERO);
+            }
+        }
+        out
     }
 
     pub fn is_empty(&self) -> bool {

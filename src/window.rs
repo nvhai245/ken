@@ -355,6 +355,12 @@ impl Ui {
         set("undo", s.history.can_undo());
         set("redo", s.history.can_redo());
         set("play-pause", !s.project.is_empty());
+        set("mark-in", !s.project.is_empty());
+        set("mark-out", !s.project.is_empty());
+        set(
+            "clear-range",
+            s.project.range_in.is_some() || s.project.range_out.is_some(),
+        );
     }
 
     fn update_time(&self) {
@@ -651,6 +657,15 @@ impl Ui {
             });
             ui.shared.notify(Change::Selection);
         });
+        self.add_action(app, "mark-in", &[], |ui| {
+            ui.shared.edit(|s| s.project.mark_range_start(s.playhead));
+        });
+        self.add_action(app, "mark-out", &[], |ui| {
+            ui.shared.edit(|s| s.project.mark_range_end(s.playhead));
+        });
+        self.add_action(app, "clear-range", &["<Alt>x"], |ui| {
+            ui.shared.edit(|s| s.project.clear_range());
+        });
         self.add_action(app, "about", &[], |ui| {
             let about = adw::AboutDialog::builder()
                 .application_name("Ken")
@@ -724,6 +739,16 @@ impl Ui {
                 }
                 gdk::Key::Left => step(&ui, -1),
                 gdk::Key::Right => step(&ui, 1),
+                gdk::Key::i | gdk::Key::I => {
+                    if let Some(a) = action("mark-in") {
+                        a.activate(None);
+                    }
+                }
+                gdk::Key::o | gdk::Key::O => {
+                    if let Some(a) = action("mark-out") {
+                        a.activate(None);
+                    }
+                }
                 gdk::Key::s => {
                     let on = !ui.shared.state.borrow().snapping;
                     ui.shared.state.borrow_mut().snapping = on;

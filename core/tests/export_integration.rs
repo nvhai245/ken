@@ -158,6 +158,48 @@ fn exports_audio_only() {
 }
 
 #[test]
+fn exports_only_the_selected_range() {
+    if !have_ffmpeg() {
+        eprintln!("skipping: no ffmpeg");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let a = video(
+        dir.path(),
+        "a.mp4",
+        3,
+        "320x240",
+        &["-c:v", "libx264", "-c:a", "aac", "-shortest"],
+    );
+    let s = audio(dir.path(), "s.wav", 2);
+    let mut p = Project::new();
+    let (ma, ms) = (add(&mut p, &a), add(&mut p, &s));
+    p.add_clip(0, ma, Time::ZERO).unwrap();
+    p.add_clip(1, ms, Time::from_secs(5)).unwrap();
+
+    let check = |p: &Project, name: &str, secs: f64| {
+        let out = export(p, OutputFormat::Mp4, dir.path().join(name));
+        let info = probe(&out).unwrap();
+        assert!(
+            (info.duration.as_secs_f64() - secs).abs() < 0.15,
+            "{name}: duration {}",
+            info.duration
+        );
+        assert!(info.video.is_some(), "{name}: no video");
+    };
+
+    // Cuts into the video and ends in the following gap.
+    p.set_range_start(Time::from_secs(1));
+    p.set_range_end(Time::from_millis(4_500));
+    check(&p, "cut.mp4", 3.5);
+
+    // Only audio in range: the picture is black.
+    p.mark_range_start(Time::from_millis(5_500));
+    p.mark_range_end(Time::from_millis(6_500));
+    check(&p, "black.mp4", 1.0);
+}
+
+#[test]
 fn decodes_frames_and_pcm() {
     if !have_ffmpeg() {
         eprintln!("skipping: no ffmpeg");

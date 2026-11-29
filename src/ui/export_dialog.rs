@@ -91,6 +91,9 @@ fn with_extension(path: &Path, ext: &str) -> PathBuf {
 pub fn present(window: &impl IsA<gtk::Window>, project: Project) -> Result<(), String> {
     let choices = export::format_choices(&project);
     if choices.is_empty() {
+        if project.has_partial_range() {
+            return Err("Nothing to export in the selected range".into());
+        }
         return Err("Nothing to export: add clips to the timeline first".into());
     }
     let has_video = project.output_has_video();
@@ -196,6 +199,18 @@ pub fn present(window: &impl IsA<gtk::Window>, project: Project) -> Result<(), S
     page.add(&video_group);
 
     let out_group = adw::PreferencesGroup::builder().title("Output").build();
+    let range = if project.has_partial_range() {
+        let (start, end) = project.export_range();
+        format!("{start} – {end} ({} long)", end - start)
+    } else {
+        "Entire timeline".into()
+    };
+    let range_row = adw::ActionRow::builder()
+        .title("Range")
+        .subtitle(range)
+        .use_markup(false)
+        .build();
+    out_group.add(&range_row);
     let file_row = adw::ActionRow::builder()
         .title("Save As")
         .use_markup(false)
@@ -379,8 +394,8 @@ impl ExportDialog {
             })
             .filter(|d| d.is_dir())
             .unwrap_or_else(glib::home_dir);
-            let stem = self
-                .project
+            let in_range = self.project.cropped_to_range();
+            let stem = in_range
                 .timeline_order()
                 .first()
                 .and_then(|(_, c)| self.project.media(c.media))

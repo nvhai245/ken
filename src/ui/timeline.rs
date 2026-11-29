@@ -16,7 +16,13 @@ use ken_core::model::{ClipId, MediaId, NUM_TRACKS, Project, snap_span, snap_to};
 use super::media_bin::DRAG_PREFIX;
 use crate::state::{Change, Shared, WAVEFORM_RATE};
 
-pub const RULER_H: f64 = 28.0;
+/// Height of the time scale, where the playhead is dragged.
+const SCALE_H: f64 = 28.0;
+/// Height of the strip below it holding the export range handles.
+const RANGE_H: f64 = 14.0;
+pub const RULER_H: f64 = SCALE_H + RANGE_H;
+/// Width of an export range handle.
+const HANDLE_W: f64 = 7.0;
 pub const TRACK_H: f64 = 60.0;
 const PAD: f64 = 12.0;
 const EDGE: f64 = 8.0;
@@ -41,9 +47,16 @@ enum Part {
     Right,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RangeEnd {
+    Start,
+    End,
+}
+
 #[derive(Clone, Copy)]
 enum Hit {
     Ruler,
+    Range(RangeEnd),
     Lane,
     Clip { clip: ClipId, part: Part },
     Outside,
@@ -53,6 +66,7 @@ enum Hit {
 enum Drag {
     None,
     Scrub,
+    Range { end: RangeEnd, orig: Time },
     Move { clip: ClipId, dur: Time, orig_start: Time },
     TrimStart { clip: ClipId, orig: Time },
     TrimEnd { clip: ClipId, orig: Time },
@@ -214,6 +228,9 @@ impl Timeline {
         delete.set_action_name(Some("app.delete-clip"));
         toolbar.append(&snap);
         toolbar.append(&delete);
+        let clear_range = icon_button("edit-clear-symbolic", "Reset Export Range (Alt+X)");
+        clear_range.set_action_name(Some("app.clear-range"));
+        toolbar.append(&clear_range);
         let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spacer.set_hexpand(true);
         toolbar.append(&spacer);
@@ -308,7 +325,10 @@ impl Timeline {
 
     fn hit(&self, x: f64, y: f64) -> Hit {
         if y < RULER_H {
-            return Hit::Ruler;
+            return match self.range_handle_at(x).filter(|_| y >= SCALE_H) {
+                Some(end) => Hit::Range(end),
+                None => Hit::Ruler,
+            };
         }
         let Some(track) = Self::track_at(y) else {
             return Hit::Outside;
@@ -329,6 +349,27 @@ impl Timeline {
             }
         }
         Hit::Lane
+    }
+
+    /// The export range handle under `x`. The start handle extends right of
+    /// its time and the end handle left of it, so both stay reachable.
+    fn range_handle_at(&self, x: f64) -> Option<RangeEnd> {
+        const SLOP: f64 = 4.0;
+        let s = self.shared.state.borrow();
+        if s.project.is_empty() {
+            return None;
+        }
+        let (start, end) = s.project.export_range();
+        let (x0, x1) = (self.time_to_x(start, s.zoom), self.time_to_x(end, s.zoom));
+        [
+            (RangeEnd::Start, x0 + HANDLE_W / 2.0),
+            (RangeEnd::End, x1 - HANDLE_W / 2.0),
+        ]
+        .into_iter()
+        .map(|(which, center)| (which, (x - center).abs()))
+        .filter(|(_, dist)| *dist <= HANDLE_W / 2.0 + SLOP)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(which, _)| which)
     }
 
     // ---- public API -----------------------------------------------------
@@ -571,6 +612,7 @@ impl Timeline {
                 return;
             }
             let cursor = match tl.hit(x, y) {
+                Hit::Range(_) => Some("ew-resize"),
                 Hit::Clip {
                     part: Part::Left | Part::Right,
                     ..
@@ -703,6 +745,16 @@ impl Timeline {
                 self.shared.select(None);
                 self.shared.set_playhead(self.x_to_time(x));
             }
+            Hit::Range(end) => {
+                let project = self.shared.state.borrow().project.clone();
+                let (start, stop) = project.export_range();
+                let mut ia = self.ia.borrow_mut();
+                ia.drag = Drag::Range {
+                    end,
+                    orig: if end == RangeEnd::Start { start } else { stop },
+                };
+                ia.before = Some(project);
+            }
             Hit::Ruler | Hit::Outside => self.shared.set_playhead(self.x_to_time(x)),
         }
     }
@@ -769,6 +821,23 @@ impl Timeline {
                         }
                     }
                     let _ = s.project.trim_end(clip, t);
+                }
+                Drag::Range { end, orig } => {
+                    let mut t = orig + delta;
+                    if snapping {
+                        let targets = s.project.snap_targets(None, playhead);
+                        if let Some(x) = snap_to(&targets, t, threshold) {
+                            t = x;
+                            guide = Some(x);
+                        }
+                    }
+                    match end {
+                        RangeEnd::Start => s.project.set_range_start(t),
+                        RangeEnd::End => s.project.set_range_end(t),
+                    }
+                    // Only show the guide if the handle really ended up on it.
+                    let (start, stop) = s.project.export_range();
+                    guide = guide.filter(|g| *g == if end == RangeEnd::Start { start } else { stop });
                 }
                 Drag::None | Drag::Scrub => {}
             }
@@ -847,8 +916,8 @@ impl Timeline {
             let is_major = ((t / major) - (t / major).round()).abs() < 1e-6;
             cr.set_source_rgba(fr, fgc, fb, if is_major { 0.45 } else { 0.25 });
             cr.set_line_width(1.0);
-            cr.move_to(x, RULER_H - if is_major { 10.0 } else { 5.0 });
-            cr.line_to(x, RULER_H);
+            cr.move_to(x, SCALE_H - if is_major { 10.0 } else { 5.0 });
+            cr.line_to(x, SCALE_H);
             let _ = cr.stroke();
             if is_major {
                 cr.set_source_rgba(fr, fgc, fb, 0.05);
@@ -975,6 +1044,39 @@ impl Timeline {
             }
         }
 
+        // Export range: handles in their strip, with the rest dimmed.
+        if !s.project.is_empty() {
+            let (start, end) = s.project.export_range();
+            let (x0, x1) = (tx(start), tx(end));
+            let (ar, ag, ab) = (accent.red() as f64, accent.green() as f64, accent.blue() as f64);
+            let partial = s.project.has_partial_range();
+
+            if partial {
+                cr.set_source_rgba(0.0, 0.0, 0.0, 0.35);
+                if start > Time::ZERO {
+                    cr.rectangle(0.0, RULER_H, x0.max(0.0), lanes_bottom - RULER_H);
+                }
+                // Anything past the end of the timeline is outside too.
+                cr.rectangle(x1.max(0.0), RULER_H, (w - x1.max(0.0)).max(0.0), lanes_bottom - RULER_H);
+                let _ = cr.fill();
+                cr.set_source_rgba(ar, ag, ab, 0.9);
+                cr.set_line_width(1.0);
+                for x in [x0, x1] {
+                    cr.move_to(x.round() + 0.5, RULER_H);
+                    cr.line_to(x.round() + 0.5, lanes_bottom);
+                }
+                let _ = cr.stroke();
+            }
+
+            cr.set_source_rgba(ar, ag, ab, 0.35);
+            cr.rectangle(x0, SCALE_H + 4.0, (x1 - x0).max(0.0), RANGE_H - 8.0);
+            let _ = cr.fill();
+            cr.set_source_rgba(ar, ag, ab, 1.0);
+            rounded_rect(cr, x0, SCALE_H + 1.0, HANDLE_W, RANGE_H - 3.0, 2.0);
+            rounded_rect(cr, x1 - HANDLE_W, SCALE_H + 1.0, HANDLE_W, RANGE_H - 3.0, 2.0);
+            let _ = cr.fill();
+        }
+
         // Drop preview.
         if let Some((track, start, dur)) = ia.ghost {
             let (x0, x1) = (tx(start), tx(start + dur));
@@ -1007,14 +1109,14 @@ impl Timeline {
             let (r, g, b) = PLAYHEAD;
             cr.set_source_rgb(r, g, b);
             cr.set_line_width(1.5);
-            cr.move_to(x, RULER_H - 6.0);
+            cr.move_to(x, SCALE_H - 6.0);
             cr.line_to(x, h);
             let _ = cr.stroke();
             cr.move_to(x - 6.0, 2.0);
             cr.line_to(x + 6.0, 2.0);
-            cr.line_to(x + 6.0, RULER_H - 12.0);
-            cr.line_to(x, RULER_H - 5.0);
-            cr.line_to(x - 6.0, RULER_H - 12.0);
+            cr.line_to(x + 6.0, SCALE_H - 12.0);
+            cr.line_to(x, SCALE_H - 5.0);
+            cr.line_to(x - 6.0, SCALE_H - 12.0);
             cr.close_path();
             let _ = cr.fill();
         }
