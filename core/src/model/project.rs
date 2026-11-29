@@ -221,6 +221,12 @@ impl Project {
         self.media(c.media).is_some_and(|m| m.info.audio.is_some())
     }
 
+    pub fn track_has_video(&self, track: usize) -> bool {
+        self.tracks
+            .get(track)
+            .is_some_and(|t| t.clips.iter().any(|c| self.clip_has_video(c)))
+    }
+
     /// The clip whose picture is visible at `t`: the top-most visible track wins.
     pub fn video_clip_at(&self, t: Time) -> Option<(usize, &Clip, &MediaItem)> {
         self.tracks

@@ -275,6 +275,21 @@ mod tests {
     }
 
     #[test]
+    fn only_tracks_with_video_clips_have_video() {
+        let mut p = Project::new();
+        let v = p.add_media(info("v.mp4", 5, true)).unwrap();
+        let a = p.add_media(info("a.mp3", 5, false)).unwrap();
+        let clip = p.add_clip(0, v, s(0)).unwrap();
+        p.add_clip(1, a, s(0)).unwrap();
+        assert!(p.track_has_video(0));
+        assert!(!p.track_has_video(1)); // audio only
+        assert!(!p.track_has_video(2)); // empty
+        assert!(!p.track_has_video(NUM_TRACKS));
+        p.move_clip(clip, 1, s(5)).unwrap();
+        assert!(!p.track_has_video(0) && p.track_has_video(1));
+    }
+
+    #[test]
     fn remove_media_removes_clips() {
         let mut p = Project::new();
         let m = p.add_media(info("a.mp4", 5, true)).unwrap();

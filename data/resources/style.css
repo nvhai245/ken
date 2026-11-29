@@ -28,12 +28,8 @@
 }
 
 .track-header {
-  padding: 0 6px 0 12px;
+  padding: 0 6px;
   border-bottom: 1px solid alpha(currentColor, 0.06);
-}
-
-.track-header.hidden-track label {
-  opacity: 0.55;
 }
 
 .media-thumb {

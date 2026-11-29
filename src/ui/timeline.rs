@@ -97,19 +97,11 @@ fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
     b
 }
 
-fn make_header(index: usize) -> TrackHeader {
+fn make_header() -> TrackHeader {
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     root.add_css_class("track-header");
     root.set_size_request(-1, TRACK_H as i32);
     root.set_valign(gtk::Align::Start);
-
-    let label = gtk::Label::builder()
-        .label(format!("Track {}", index + 1))
-        .xalign(0.0)
-        .hexpand(true)
-        .build();
-    label.add_css_class("caption-heading");
-    root.append(&label);
 
     let hide = gtk::ToggleButton::builder()
         .icon_name("view-reveal-symbolic")
@@ -138,10 +130,7 @@ fn make_header(index: usize) -> TrackHeader {
     pop_box.set_margin_bottom(6);
     pop_box.set_margin_start(6);
     pop_box.set_margin_end(6);
-    let title = gtk::Label::builder()
-        .label(format!("Track {} Volume (%)", index + 1))
-        .xalign(0.0)
-        .build();
+    let title = gtk::Label::builder().label("Volume (%)").xalign(0.0).build();
     title.add_css_class("heading");
     pop_box.append(&title);
     pop_box.append(&scale);
@@ -244,12 +233,11 @@ impl Timeline {
         let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         let header_col = gtk::Box::new(gtk::Orientation::Vertical, 0);
         header_col.add_css_class("track-headers");
-        header_col.set_size_request(210, -1);
         header_col.set_hexpand(false);
         let ruler_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         ruler_spacer.set_size_request(-1, RULER_H as i32);
         header_col.append(&ruler_spacer);
-        let headers: Vec<TrackHeader> = (0..NUM_TRACKS).map(make_header).collect();
+        let headers: Vec<TrackHeader> = (0..NUM_TRACKS).map(|_| make_header()).collect();
         for h in &headers {
             header_col.append(&h.root);
         }
@@ -416,15 +404,20 @@ impl Timeline {
     fn sync_headers(&self) {
         self.syncing.set(true);
         let s = self.shared.state.borrow();
-        for (h, t) in self.headers.iter().zip(&s.project.tracks) {
-            h.hide.set_active(t.hidden);
-            h.hide.set_icon_name(if t.hidden {
+        for (i, (h, t)) in self.headers.iter().zip(&s.project.tracks).enumerate() {
+            // Only tracks with video can be hidden; the saved flag is kept for
+            // when a video clip comes back.
+            let has_video = s.project.track_has_video(i);
+            let hidden = has_video && t.hidden;
+            h.hide.set_sensitive(has_video);
+            h.hide.set_active(hidden);
+            h.hide.set_icon_name(if hidden {
                 "view-conceal-symbolic"
             } else {
                 "view-reveal-symbolic"
             });
             h.hide
-                .set_tooltip_text(Some(if t.hidden { "Show Video" } else { "Hide Video" }));
+                .set_tooltip_text(Some(if hidden { "Show Video" } else { "Hide Video" }));
             h.mute.set_active(t.muted);
             h.mute.set_icon_name(if t.muted {
                 "audio-volume-muted-symbolic"
@@ -437,11 +430,6 @@ impl Timeline {
                 h.scale.set_value(pct as f64);
             }
             h.volume.set_label(&format!("{pct}%"));
-            if t.hidden {
-                h.root.add_css_class("hidden-track");
-            } else {
-                h.root.remove_css_class("hidden-track");
-            }
         }
         self.syncing.set(false);
     }

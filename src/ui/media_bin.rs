@@ -137,7 +137,7 @@ impl MediaBin {
             row.add_prefix(&thumb);
 
             let add = gtk::Button::from_icon_name("list-add-symbolic");
-            add.set_tooltip_text(Some("Append to Track 1"));
+            add.set_tooltip_text(Some("Append to Timeline"));
             add.add_css_class("flat");
             add.set_valign(gtk::Align::Center);
             {
