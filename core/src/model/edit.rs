@@ -172,12 +172,13 @@ mod tests {
     }
 
     #[test]
-    fn media_limit_and_duplicates() {
+    fn unlimited_media_but_no_duplicates() {
         let mut p = Project::new();
-        for i in 0..MAX_MEDIA {
+        for i in 0..50 {
             p.add_media(info(&format!("{i}.mp4"), 5, true)).unwrap();
         }
-        assert_eq!(p.add_media(info("x.mp4", 5, true)), Err(EditError::MediaLimit));
+        assert_eq!(p.media.len(), 50);
+        assert_eq!(p.tracks.len(), NUM_TRACKS);
         let mut p = Project::new();
         p.add_media(info("a.mp4", 5, true)).unwrap();
         assert_eq!(p.add_media(info("a.mp4", 5, true)), Err(EditError::DuplicateMedia));

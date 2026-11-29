@@ -8,8 +8,8 @@
   <description>
     <p>
       Ken is a small, focused tool that does one job: trim and merge media.
-      Import up to five video or audio files, arrange them on a five-track
-      timeline, trim them with snapping, and export a single merged file.
+      Import video and audio files, arrange them on a five-track timeline,
+      trim them with snapping, and export a single merged file.
     </p>
     <ul>
       <li>Supports every format FFmpeg can read</li>

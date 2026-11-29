@@ -5,7 +5,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{gdk, gio};
 use ken_core::Time;
-use ken_core::model::{MAX_MEDIA, MediaId};
+use ken_core::model::MediaId;
 
 use crate::state::Shared;
 
@@ -57,7 +57,7 @@ impl MediaBin {
         let empty = adw::StatusPage::builder()
             .icon_name("folder-videos-symbolic")
             .title("No Media")
-            .description(format!("Import or drop up to {MAX_MEDIA} video or audio files"))
+            .description("Import or drop video and audio files")
             .child(&import_btn)
             .vexpand(true)
             .build();
@@ -98,7 +98,7 @@ impl MediaBin {
     pub fn refresh(self: &Rc<Self>) {
         let state = self.shared.state.borrow();
         let media = &state.project.media;
-        self.count.set_label(&format!("{} / {MAX_MEDIA}", media.len()));
+        self.count.set_label(&media.len().to_string());
         self.stack
             .set_visible_child_name(if media.is_empty() { "empty" } else { "list" });
         self.list.remove_all();

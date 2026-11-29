@@ -6,9 +6,9 @@ trimmer/merger written in Rust. All media work goes through bundled `ffmpeg`/`ff
 
 ## Scope — keep it small
 
-Ken is intentionally single-purpose: import ≤ 5 files, arrange/trim them on ≤ 5 tracks, preview,
+Ken is intentionally single-purpose: import files, arrange/trim them on ≤ 5 tracks, preview,
 export one merged file. Do **not** add effects, transitions, titles, keyframes, color grading, etc.
-unless explicitly asked. Limits live in `core/src/model/project.rs` (`MAX_MEDIA`, `NUM_TRACKS`,
+unless explicitly asked. Limits live in `core/src/model/project.rs` (`NUM_TRACKS`,
 `MIN_CLIP`).
 
 ## Layout

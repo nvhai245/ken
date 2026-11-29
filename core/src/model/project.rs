@@ -6,7 +6,6 @@ use crate::ffmpeg::MediaInfo;
 pub type MediaId = u32;
 pub type ClipId = u32;
 
-pub const MAX_MEDIA: usize = 5;
 pub const NUM_TRACKS: usize = 5;
 /// Clips can't be trimmed shorter than this.
 pub const MIN_CLIP: Time = Time::from_millis(100);
@@ -92,7 +91,6 @@ impl Canvas {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EditError {
-    MediaLimit,
     DuplicateMedia,
     UnknownMedia,
     UnknownClip,
@@ -102,7 +100,6 @@ pub enum EditError {
 impl fmt::Display for EditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            EditError::MediaLimit => "Up to 5 files can be imported",
             EditError::DuplicateMedia => "This file has already been imported",
             EditError::UnknownMedia => "Unknown media",
             EditError::UnknownClip => "Unknown clip",
@@ -142,9 +139,6 @@ impl Project {
     }
 
     pub fn add_media(&mut self, info: MediaInfo) -> Result<MediaId, EditError> {
-        if self.media.len() >= MAX_MEDIA {
-            return Err(EditError::MediaLimit);
-        }
         if self.media.iter().any(|m| m.info.path == info.path) {
             return Err(EditError::DuplicateMedia);
         }

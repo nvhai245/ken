@@ -4,7 +4,7 @@ A lightweight video and audio **trimmer and merger** for GNOME, written in Rust
 with GTK 4 and libadwaita. All media work is done by bundled `ffmpeg` /
 `ffprobe` executables.
 
-- Import up to **5** files: anything FFmpeg can read (file dialog, drag and drop, or `ken file…`)
+- Import any number of files: anything FFmpeg can read (file dialog, drag and drop, or `ken file…`)
 - **5-track timeline**: drag clips left/right and between tracks, trim either edge,
   snapping to clip edges and the playhead (hold <kbd>Shift</kbd> to bypass), and
   per-track mute, hide and volume (0–200 %), with undo/redo

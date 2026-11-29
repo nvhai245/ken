@@ -10,7 +10,7 @@ use gtk::{cairo, gdk, gio, glib};
 use ken_core::Time;
 use ken_core::ffmpeg::frames::{VideoFrame, extract_frame, waveform};
 use ken_core::ffmpeg::{self, MediaInfo, encoders};
-use ken_core::model::{MAX_MEDIA, MediaId};
+use ken_core::model::MediaId;
 use ken_core::playback::{Engine, Scrubber};
 
 use crate::APP_ID;
@@ -32,7 +32,6 @@ pub struct Ui {
     scrub_seq: Cell<u64>,
     last_still: RefCell<Option<(PathBuf, Time, (u32, u32))>>,
     play_gen: Cell<u64>,
-    pending_imports: Cell<usize>,
     actions: RefCell<HashMap<&'static str, gio::SimpleAction>>,
 }
 
@@ -153,7 +152,6 @@ pub fn build(app: &adw::Application) -> Option<Rc<Ui>> {
         scrub_seq: Cell::new(0),
         last_still: RefCell::new(None),
         play_gen: Cell::new(0),
-        pending_imports: Cell::new(0),
         actions: RefCell::new(HashMap::new()),
     });
 
@@ -357,7 +355,6 @@ impl Ui {
         set("undo", s.history.can_undo());
         set("redo", s.history.can_redo());
         set("play-pause", !s.project.is_empty());
-        set("import", s.project.media.len() < MAX_MEDIA);
     }
 
     fn update_time(&self) {
@@ -508,27 +505,19 @@ impl Ui {
     }
 
     pub fn import_paths(self: &Rc<Self>, paths: Vec<PathBuf>) {
-        let used = self.shared.state.borrow().project.media.len() + self.pending_imports.get();
-        let free = MAX_MEDIA.saturating_sub(used);
-        if paths.len() > free {
-            self.toast(&format!("Up to {MAX_MEDIA} files can be imported"));
-        }
         // Probe in parallel, but add to the project in the order given.
         let probes: Vec<_> = paths
             .into_iter()
-            .take(free)
             .map(|path| {
                 let p = path.clone();
                 (path, gio::spawn_blocking(move || ffmpeg::probe(&p)))
             })
             .collect();
-        self.pending_imports.set(self.pending_imports.get() + probes.len());
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             for (path, probe) in probes {
                 let res = probe.await;
                 let Some(ui) = weak.upgrade() else { return };
-                ui.pending_imports.set(ui.pending_imports.get() - 1);
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
