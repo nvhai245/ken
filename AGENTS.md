@@ -6,9 +6,9 @@ trimmer/merger written in Rust. All media work goes through bundled `ffmpeg`/`ff
 
 ## Scope — keep it small
 
-Ken is intentionally single-purpose: import ≤ 5 files, arrange/trim them on ≤ 5 tracks, preview,
+Ken is intentionally single-purpose: import files, arrange/trim them on ≤ 5 tracks, preview,
 export one merged file. Do **not** add effects, transitions, titles, keyframes, color grading, etc.
-unless explicitly asked. Limits live in `core/src/model/project.rs` (`MAX_MEDIA`, `NUM_TRACKS`,
+unless explicitly asked. Limits live in `core/src/model/project.rs` (`NUM_TRACKS`,
 `MIN_CLIP`).
 
 ## Layout
@@ -65,6 +65,8 @@ ffmpeg lookup order (`core/src/ffmpeg/locate.rs`): `KEN_FFMPEG_DIR` → exe dir 
   first video clip. Preview and export must stay consistent; change both if you change one.
 - **Edits** are pure functions in `model/edit.rs` operating on `&mut Project`. Clips on a track never
   overlap; moves fit into the nearest gap; trims clamp to source bounds, neighbours and `MIN_CLIP`.
+- **Export range** (`Project::range_in`/`range_out`, `None` = timeline start/end) limits export only,
+  not preview. The export graph works on `cropped_to_range()`.
 - **Undo** is whole-project snapshots (`History`). In the UI, mutate via `Shared::edit` (one undo
   step) or `Shared::commit_from` (one step for a whole drag). Don't mutate `project` directly.
 - **UI updates** flow through the `Change` bus (`Project`, `Seek`, `Selection`, `View`, `Assets`):

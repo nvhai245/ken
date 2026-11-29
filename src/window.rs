@@ -10,7 +10,7 @@ use gtk::{cairo, gdk, gio, glib};
 use ken_core::Time;
 use ken_core::ffmpeg::frames::{VideoFrame, extract_frame, waveform};
 use ken_core::ffmpeg::{self, MediaInfo, encoders};
-use ken_core::model::{MAX_MEDIA, MediaId};
+use ken_core::model::MediaId;
 use ken_core::playback::{Engine, Scrubber};
 
 use crate::APP_ID;
@@ -30,9 +30,13 @@ pub struct Ui {
     engine: RefCell<Engine>,
     scrubber: Scrubber,
     scrub_seq: Cell<u64>,
+    /// Scrub results up to this request are outdated and not shown.
+    scrub_floor: Cell<u64>,
+    /// `Some` while the playhead is being dragged; `true` if playback should
+    /// continue on release.
+    resume_after_scrub: Cell<Option<bool>>,
     last_still: RefCell<Option<(PathBuf, Time, (u32, u32))>>,
     play_gen: Cell<u64>,
-    pending_imports: Cell<usize>,
     actions: RefCell<HashMap<&'static str, gio::SimpleAction>>,
 }
 
@@ -151,9 +155,10 @@ pub fn build(app: &adw::Application) -> Option<Rc<Ui>> {
         engine: RefCell::new(Engine::new()),
         scrubber,
         scrub_seq: Cell::new(0),
+        scrub_floor: Cell::new(0),
+        resume_after_scrub: Cell::new(None),
         last_still: RefCell::new(None),
         play_gen: Cell::new(0),
-        pending_imports: Cell::new(0),
         actions: RefCell::new(HashMap::new()),
     });
 
@@ -162,9 +167,12 @@ pub fn build(app: &adw::Application) -> Option<Rc<Ui>> {
     glib::spawn_future_local(async move {
         while let Ok((seq, res)) = scrub_rx.recv().await {
             let Some(ui) = weak.upgrade() else { break };
-            if seq != ui.scrub_seq.get() || ui.engine.borrow().is_playing() {
+            // While dragging, newer requests are usually pending already; show
+            // every frame that moves forward so scrubbing stays live.
+            if seq <= ui.scrub_floor.get() || ui.engine.borrow().is_playing() {
                 continue;
             }
+            ui.scrub_floor.set(seq);
             match res {
                 Ok(frame) => ui.preview.show_frame(&frame),
                 Err(e) => {
@@ -321,13 +329,34 @@ impl Ui {
             }
             Change::Seek => {
                 if self.engine.borrow().is_playing() {
-                    // Seeking pauses playback; press Space to continue from here.
-                    self.engine.borrow_mut().pause();
-                    self.after_stop();
+                    self.seek_while_playing();
                 }
                 self.timeline.redraw();
                 self.update_still();
                 self.update_time();
+            }
+            Change::ScrubStart => {
+                // Hold playback while dragging so the picture follows the
+                // playhead; the transport keeps showing "playing".
+                let was_playing = self.engine.borrow().is_playing();
+                if was_playing {
+                    self.engine.borrow_mut().pause();
+                    self.play_gen.set(self.play_gen.get() + 1);
+                }
+                self.resume_after_scrub.set(Some(was_playing));
+            }
+            Change::ScrubEnd => {
+                if self.resume_after_scrub.take() == Some(true) {
+                    let (playhead, dur) = {
+                        let s = self.shared.state.borrow();
+                        (s.playhead, s.project.duration())
+                    };
+                    if playhead < dur {
+                        self.start_playback(playhead);
+                    } else {
+                        self.after_stop();
+                    }
+                }
             }
             Change::Selection => {
                 self.timeline.redraw();
@@ -357,7 +386,12 @@ impl Ui {
         set("undo", s.history.can_undo());
         set("redo", s.history.can_redo());
         set("play-pause", !s.project.is_empty());
-        set("import", s.project.media.len() < MAX_MEDIA);
+        set("mark-in", !s.project.is_empty());
+        set("mark-out", !s.project.is_empty());
+        set(
+            "clear-range",
+            s.project.range_in.is_some() || s.project.range_out.is_some(),
+        );
     }
 
     fn update_time(&self) {
@@ -373,12 +407,14 @@ impl Ui {
         let s = self.shared.state.borrow();
         let p = &s.project;
         if p.is_empty() {
+            self.discard_pending_stills();
             self.preview
                 .show_placeholder("video-x-generic-symbolic", "Drag media onto the timeline");
             *self.last_still.borrow_mut() = None;
             return;
         }
         if !p.output_has_video() {
+            self.discard_pending_stills();
             self.preview.show_placeholder("audio-x-generic-symbolic", "Audio only");
             *self.last_still.borrow_mut() = None;
             return;
@@ -386,9 +422,9 @@ impl Ui {
         let size = self.engine.borrow().preview_size();
         match p.video_clip_at(s.playhead) {
             None => {
+                self.discard_pending_stills();
                 self.preview.show_frame(&VideoFrame::black(size.0, size.1));
                 *self.last_still.borrow_mut() = None;
-                self.scrub_seq.set(self.scrub_seq.get() + 1);
             }
             Some((_, clip, media)) => {
                 let fps = media.info.video.as_ref().map(|v| v.fps).unwrap_or(30.0);
@@ -406,9 +442,22 @@ impl Ui {
         }
     }
 
+    fn discard_pending_stills(&self) {
+        self.scrub_floor.set(self.scrub_seq.get());
+    }
+
     // ---- playback -------------------------------------------------------
 
     fn toggle_play(self: &Rc<Self>) {
+        // During a playhead drag this only decides what happens on release.
+        if let Some(resume) = self.resume_after_scrub.get() {
+            if !self.shared.state.borrow().project.is_empty() {
+                self.resume_after_scrub.set(Some(!resume));
+                self.shared.state.borrow_mut().playing = !resume;
+                self.preview.set_playing(!resume);
+            }
+            return;
+        }
         if self.engine.borrow().is_playing() {
             let pos = self.engine.borrow_mut().pause();
             if let Some(pos) = pos {
@@ -425,7 +474,11 @@ impl Ui {
         if empty {
             return;
         }
-        let from = if playhead >= dur { Time::ZERO } else { playhead };
+        self.start_playback(if playhead >= dur { Time::ZERO } else { playhead });
+    }
+
+    fn start_playback(self: &Rc<Self>, from: Time) {
+        self.discard_pending_stills();
         self.engine.borrow_mut().play(from);
         {
             let mut s = self.shared.state.borrow_mut();
@@ -446,6 +499,21 @@ impl Ui {
             }
             ui.on_tick()
         });
+    }
+
+    /// Carry on playing from the new playhead position, or stop if it is at or
+    /// past the end.
+    fn seek_while_playing(&self) {
+        let (playhead, dur) = {
+            let s = self.shared.state.borrow();
+            (s.playhead, s.project.duration())
+        };
+        self.engine.borrow_mut().pause();
+        if playhead < dur {
+            self.engine.borrow_mut().play(playhead);
+        } else {
+            self.after_stop();
+        }
     }
 
     fn on_tick(&self) -> glib::ControlFlow {
@@ -508,27 +576,19 @@ impl Ui {
     }
 
     pub fn import_paths(self: &Rc<Self>, paths: Vec<PathBuf>) {
-        let used = self.shared.state.borrow().project.media.len() + self.pending_imports.get();
-        let free = MAX_MEDIA.saturating_sub(used);
-        if paths.len() > free {
-            self.toast(&format!("Up to {MAX_MEDIA} files can be imported"));
-        }
         // Probe in parallel, but add to the project in the order given.
         let probes: Vec<_> = paths
             .into_iter()
-            .take(free)
             .map(|path| {
                 let p = path.clone();
                 (path, gio::spawn_blocking(move || ffmpeg::probe(&p)))
             })
             .collect();
-        self.pending_imports.set(self.pending_imports.get() + probes.len());
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             for (path, probe) in probes {
                 let res = probe.await;
                 let Some(ui) = weak.upgrade() else { return };
-                ui.pending_imports.set(ui.pending_imports.get() - 1);
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -662,6 +722,15 @@ impl Ui {
             });
             ui.shared.notify(Change::Selection);
         });
+        self.add_action(app, "mark-in", &[], |ui| {
+            ui.shared.edit(|s| s.project.mark_range_start(s.playhead));
+        });
+        self.add_action(app, "mark-out", &[], |ui| {
+            ui.shared.edit(|s| s.project.mark_range_end(s.playhead));
+        });
+        self.add_action(app, "clear-range", &["<Alt>x"], |ui| {
+            ui.shared.edit(|s| s.project.clear_range());
+        });
         self.add_action(app, "about", &[], |ui| {
             let about = adw::AboutDialog::builder()
                 .application_name("Ken")
@@ -735,6 +804,16 @@ impl Ui {
                 }
                 gdk::Key::Left => step(&ui, -1),
                 gdk::Key::Right => step(&ui, 1),
+                gdk::Key::i | gdk::Key::I => {
+                    if let Some(a) = action("mark-in") {
+                        a.activate(None);
+                    }
+                }
+                gdk::Key::o | gdk::Key::O => {
+                    if let Some(a) = action("mark-out") {
+                        a.activate(None);
+                    }
+                }
                 gdk::Key::s => {
                     let on = !ui.shared.state.borrow().snapping;
                     ui.shared.state.borrow_mut().snapping = on;

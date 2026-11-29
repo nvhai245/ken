@@ -55,10 +55,14 @@ pub struct FormatChoice {
 /// timeline order, so the default is the format of the first clip.
 pub fn format_choices(project: &Project) -> Vec<FormatChoice> {
     let video_out = project.output_has_video();
+    let in_range = project.cropped_to_range();
+    if in_range.visible_video_clips().is_empty() && in_range.audible_clips().is_empty() {
+        return Vec::new();
+    }
     let mut clips: Vec<(usize, &crate::model::Clip)> = if video_out {
-        project.visible_video_clips()
+        in_range.visible_video_clips()
     } else {
-        project.audible_clips()
+        in_range.audible_clips()
     };
     clips.sort_by_key(|(t, c)| (c.start, *t));
 
@@ -100,7 +104,7 @@ pub fn format_choices(project: &Project) -> Vec<FormatChoice> {
             subtitle: "H.264 video and AAC audio, plays everywhere".into(),
             format: OutputFormat::Mp4,
         });
-    } else if !out.is_empty() {
+    } else {
         out.push(FormatChoice {
             label: "MP3".into(),
             title: "MP3".into(),
@@ -156,25 +160,44 @@ fn push_encoder(args: &mut Vec<OsString>, stream: &str, choice: &EncoderChoice) 
     args.extend(choice.args.iter().map(OsString::from));
 }
 
-/// Build the ffmpeg invocation for `settings`.
+/// Build the ffmpeg invocation for `settings`, covering the project's export
+/// range.
 pub fn build(project: &Project, settings: &ExportSettings, enc: &Encoders) -> Result<ExportPlan> {
-    let video_clips: Vec<_> = if settings.format == OutputFormat::Mp3 {
-        Vec::new()
-    } else {
+    let (range_start, range_end) = project.export_range();
+    // A chosen end is exact (it may include trailing blank time); otherwise the
+    // output stops with the last clip that contributes to it.
+    let fixed_duration = project
+        .range_out
+        .is_some_and(|t| t.min(project.duration()) == range_end)
+        .then(|| range_end - range_start);
+    // Video output is decided by the whole timeline, so a range without any
+    // picture renders black, like the preview.
+    let wants_video = settings.format != OutputFormat::Mp3 && project.output_has_video();
+    let partial = project.has_partial_range();
+    let project = &project.cropped_to_range();
+
+    let video_clips: Vec<_> = if wants_video {
         project.visible_video_clips()
+    } else {
+        Vec::new()
     };
     let audio_clips = project.audible_clips();
 
     if video_clips.is_empty() && audio_clips.is_empty() {
+        if partial {
+            bail!("Nothing to export in the selected range.");
+        }
         bail!("Nothing to export: the timeline is empty or every track is hidden and muted.");
     }
 
-    let duration = video_clips
-        .iter()
-        .chain(audio_clips.iter())
-        .map(|(_, c)| c.end())
-        .max()
-        .unwrap_or(Time::ZERO);
+    let duration = fixed_duration.unwrap_or_else(|| {
+        video_clips
+            .iter()
+            .chain(audio_clips.iter())
+            .map(|(_, c)| c.end())
+            .max()
+            .unwrap_or(Time::ZERO)
+    });
 
     let mut args: Vec<OsString> = [
         "-hide_banner",
@@ -215,9 +238,10 @@ pub fn build(project: &Project, settings: &ExportSettings, enc: &Encoders) -> Re
     let d = duration.ffmpeg_arg();
     let mut graph: Vec<String> = Vec::new();
 
-    let has_video = !video_clips.is_empty();
+    let has_video = wants_video;
     if has_video {
-        graph.push(format!("color=c=black:s={w}x{h}:r={fps}:d={d},format=yuv420p[base]"));
+        let base = if video_clips.is_empty() { "vout" } else { "base" };
+        graph.push(format!("color=c=black:s={w}x{h}:r={fps}:d={d},format=yuv420p[{base}]"));
         let mut prev = "base".to_string();
         for (n, (_, c)) in video_clips.iter().enumerate() {
             let k = input_of[&c.id];
@@ -466,6 +490,67 @@ mod tests {
         p.add_clip(0, m, Time::ZERO).unwrap();
         let plan = build(&p, &settings(format_choices(&p)[0].format.clone()), &enc()).unwrap();
         assert_eq!(plan.warnings.len(), 2);
+    }
+
+    #[test]
+    fn range_crops_clips_and_sets_duration() {
+        let mut p = Project::new();
+        let v = p.add_media(media("v.mp4", Some("h264"), Some("aac"), 10)).unwrap();
+        p.add_clip(0, v, Time::from_secs(2)).unwrap(); // 2s..12s
+        p.range_in = Some(Time::from_secs(5));
+        p.range_out = Some(Time::from_secs(9));
+        let plan = build(&p, &settings(OutputFormat::Mp4), &enc()).unwrap();
+        let args = plan.args_lossy().join(" ");
+        assert_eq!(plan.duration, Time::from_secs(4));
+        assert!(args.contains("-ss 3.000000 -t 4.000000 -i v.mp4"), "{args}");
+        assert!(args.contains("enable='between(t,0.000000,4.000000)'"));
+        assert!(args.contains("adelay=delays=0S"));
+
+        // A leading gap is kept.
+        p.range_in = Some(Time::from_secs(1));
+        let plan = build(&p, &settings(OutputFormat::Mp4), &enc()).unwrap();
+        let args = plan.args_lossy().join(" ");
+        assert_eq!(plan.duration, Time::from_secs(8));
+        assert!(args.contains("-ss 0.000000 -t 7.000000 -i v.mp4"), "{args}");
+        assert!(args.contains("setpts=PTS-STARTPTS+1.000000/TB"));
+        assert!(args.contains("adelay=delays=48000S"));
+    }
+
+    #[test]
+    fn range_keeps_trailing_gap_and_renders_black_video() {
+        let mut p = Project::new();
+        let v = p.add_media(media("v.mp4", Some("h264"), None, 2)).unwrap();
+        let s = p.add_media(media("s.flac", None, Some("flac"), 4)).unwrap();
+        p.add_clip(0, v, Time::ZERO).unwrap();
+        p.add_clip(1, s, Time::from_secs(3)).unwrap(); // 3s..7s
+        p.add_clip(0, v, Time::from_secs(10)).unwrap(); // 10s..12s
+
+        // Ends in a gap: the output still lasts until the chosen end.
+        p.range_out = Some(Time::from_secs(9));
+        let plan = build(&p, &settings(OutputFormat::Mp4), &enc()).unwrap();
+        assert_eq!(plan.duration, Time::from_secs(9));
+        assert!(plan.args_lossy().join(" ").contains("d=9.000000,"));
+
+        // Only audio in range: black picture, and no video source formats.
+        p.range_in = Some(Time::from_secs(4));
+        p.range_out = Some(Time::from_secs(6));
+        let plan = build(&p, &settings(OutputFormat::Mp4), &enc()).unwrap();
+        let args = plan.args_lossy().join(" ");
+        assert!(plan.has_video && plan.has_audio);
+        assert!(
+            args.contains("format=yuv420p[vout]") && !args.contains("overlay"),
+            "{args}"
+        );
+        let choices = format_choices(&p);
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].format, OutputFormat::Mp4);
+
+        // Nothing at all in range.
+        p.range_in = Some(Time::from_secs(8));
+        p.range_out = Some(Time::from_secs(9));
+        let err = build(&p, &settings(OutputFormat::Mp4), &enc()).unwrap_err();
+        assert!(err.to_string().contains("selected range"));
+        assert!(format_choices(&p).is_empty());
     }
 
     #[test]

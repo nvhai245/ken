@@ -55,9 +55,11 @@ impl Default for Engine {
     }
 }
 
-/// The project without per-track mute/volume (those are applied live).
+/// The project without per-track mute/volume (those are applied live) and the
+/// export range (which doesn't affect playback).
 fn structural(p: &Project) -> Project {
     let mut p = p.clone();
+    p.clear_range();
     for t in &mut p.tracks {
         t.muted = false;
         t.volume = 1.0;

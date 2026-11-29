@@ -6,7 +6,6 @@ use crate::ffmpeg::MediaInfo;
 pub type MediaId = u32;
 pub type ClipId = u32;
 
-pub const MAX_MEDIA: usize = 5;
 pub const NUM_TRACKS: usize = 5;
 /// Clips can't be trimmed shorter than this.
 pub const MIN_CLIP: Time = Time::from_millis(100);
@@ -92,7 +91,6 @@ impl Canvas {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EditError {
-    MediaLimit,
     DuplicateMedia,
     UnknownMedia,
     UnknownClip,
@@ -102,7 +100,6 @@ pub enum EditError {
 impl fmt::Display for EditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            EditError::MediaLimit => "Up to 5 files can be imported",
             EditError::DuplicateMedia => "This file has already been imported",
             EditError::UnknownMedia => "Unknown media",
             EditError::UnknownClip => "Unknown clip",
@@ -117,6 +114,10 @@ impl std::error::Error for EditError {}
 pub struct Project {
     pub media: Vec<MediaItem>,
     pub tracks: Vec<Track>,
+    /// Export range start; `None` = start of the timeline.
+    pub range_in: Option<Time>,
+    /// Export range end; `None` = follows the end of the timeline.
+    pub range_out: Option<Time>,
     next_id: u32,
 }
 
@@ -131,6 +132,8 @@ impl Project {
         Self {
             media: Vec::new(),
             tracks: vec![Track::default(); NUM_TRACKS],
+            range_in: None,
+            range_out: None,
             next_id: 1,
         }
     }
@@ -142,9 +145,6 @@ impl Project {
     }
 
     pub fn add_media(&mut self, info: MediaInfo) -> Result<MediaId, EditError> {
-        if self.media.len() >= MAX_MEDIA {
-            return Err(EditError::MediaLimit);
-        }
         if self.media.iter().any(|m| m.info.path == info.path) {
             return Err(EditError::DuplicateMedia);
         }
@@ -209,6 +209,45 @@ impl Project {
         self.clips().map(|(_, c)| c.end()).max().unwrap_or(Time::ZERO)
     }
 
+    /// `(start, end)` of the part of the timeline that gets exported. A stored
+    /// range that no longer fits the timeline (e.g. after deleting clips)
+    /// falls back to the whole timeline.
+    pub fn export_range(&self) -> (Time, Time) {
+        let duration = self.duration();
+        let start = self.range_in.unwrap_or(Time::ZERO);
+        let end = self.range_out.map_or(duration, |t| t.min(duration));
+        if start < end {
+            (start, end)
+        } else {
+            (Time::ZERO, duration)
+        }
+    }
+
+    /// Whether only part of the timeline gets exported.
+    pub fn has_partial_range(&self) -> bool {
+        self.export_range() != (Time::ZERO, self.duration())
+    }
+
+    /// A copy holding only what lies within [`Self::export_range`], shifted so
+    /// that the range starts at zero.
+    pub fn cropped_to_range(&self) -> Project {
+        let (start, end) = self.export_range();
+        let mut out = self.clone();
+        out.range_in = None;
+        out.range_out = None;
+        for track in &mut out.tracks {
+            track.clips.retain(|c| c.end() > start && c.start < end);
+            for c in &mut track.clips {
+                let head = (start - c.start).clamp_min(Time::ZERO);
+                let tail = (c.end() - end).clamp_min(Time::ZERO);
+                c.src_in += head;
+                c.src_out -= tail;
+                c.start = (c.start - start).clamp_min(Time::ZERO);
+            }
+        }
+        out
+    }
+
     pub fn is_empty(&self) -> bool {
         self.clips().next().is_none()
     }
@@ -219,6 +258,12 @@ impl Project {
 
     pub fn clip_has_audio(&self, c: &Clip) -> bool {
         self.media(c.media).is_some_and(|m| m.info.audio.is_some())
+    }
+
+    pub fn track_has_video(&self, track: usize) -> bool {
+        self.tracks
+            .get(track)
+            .is_some_and(|t| t.clips.iter().any(|c| self.clip_has_video(c)))
     }
 
     /// The clip whose picture is visible at `t`: the top-most visible track wins.
