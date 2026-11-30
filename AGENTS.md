@@ -47,7 +47,7 @@ cargo clippy --workspace --all-targets
 cargo fmt --all                  # rustfmt.toml: max_width = 120
 cargo run -- file1.mp4 file2.mp3 # imports the given files
 scripts/build-appimage.sh        # release AppImage → Ken-x86_64.AppImage (downloads linuxdeploy)
-scripts/build-windows.sh         # in an MSYS2 UCRT64 shell: portable Ken-windows-x86_64.zip
+scripts/build-windows.sh         # in an MSYS2 UCRT64 shell: Ken-windows-x86_64-portable.zip
 ```
 
 System deps (Debian/Ubuntu): `build-essential pkg-config libgtk-4-dev libadwaita-1-dev libasound2-dev`.

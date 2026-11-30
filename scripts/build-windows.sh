@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Ken-windows-x86_64.zip: a portable folder with ken.exe, the GTK4 /
+# Build Ken-windows-x86_64-portable.zip: a portable folder with ken.exe, the GTK4 /
 # libadwaita DLLs and data it needs, and bundled ffmpeg.exe / ffprobe.exe.
 #
 # Run from an MSYS2 UCRT64 shell with these packages installed:
@@ -19,7 +19,7 @@ PREFIX=${MINGW_PREFIX:-/ucrt64}
 FF="$ROOT/vendor/ffmpeg/windows-x86_64"
 DIST="$ROOT/target/windows"
 OUT="$DIST/Ken"
-ZIP="Ken-windows-x86_64.zip"
+ZIP="Ken-windows-x86_64-portable.zip"
 
 [[ -d "$PREFIX/bin" ]] || { echo "run this from an MSYS2 UCRT64 shell" >&2; exit 1; }
 [[ -f "$FF/ffmpeg.exe" && -f "$FF/ffprobe.exe" ]] || PLATFORM=windows-x86_64 "$ROOT/scripts/fetch-ffmpeg.sh"

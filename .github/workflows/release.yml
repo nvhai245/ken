@@ -91,7 +91,7 @@ jobs:
       - name: Smoke test
         shell: pwsh
         run: |
-          Expand-Archive Ken-windows-x86_64.zip -DestinationPath smoke
+          Expand-Archive Ken-windows-x86_64-portable.zip -DestinationPath smoke
           $ff = "smoke\Ken\ffmpeg.exe"
           & $ff -hide_banner -loglevel error -f lavfi -i testsrc=size=640x360:rate=30 -f lavfi -i sine=frequency=440 -t 3 -pix_fmt yuv420p -shortest smoke\test.mp4
           $env:PATH = "C:\Windows\System32;C:\Windows"
@@ -112,14 +112,14 @@ jobs:
 
       - name: Rename
         run: |
-          file="Ken-${{ needs.version.outputs.version }}-windows-x86_64.zip"
-          mv Ken-windows-x86_64.zip "$file"
+          file="Ken-${{ needs.version.outputs.version }}-windows-x86_64-portable.zip"
+          mv Ken-windows-x86_64-portable.zip "$file"
           sha256sum "$file" > "$file.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: Ken-*-windows-x86_64.zip*
+          path: Ken-*-windows-x86_64-portable.zip*
           if-no-files-found: error
 
   upload:
@@ -137,5 +137,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" Ken-*-x86_64.* --clobber \
+          gh release upload "${{ github.event.release.tag_name }}" Ken-* --clobber \
             --repo "${{ github.repository }}"
