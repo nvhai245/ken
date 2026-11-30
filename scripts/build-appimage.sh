@@ -41,8 +41,13 @@ if [[ ! -x "$TOOLS/linuxdeploy-plugin-gtk.sh" ]]; then
     https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh
   chmod +x "$TOOLS/linuxdeploy-plugin-gtk.sh"
 fi
+if [[ ! -s "$TOOLS/runtime-x86_64" ]]; then
+  curl -fL --retry 3 -o "$TOOLS/runtime-x86_64" \
+    https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+fi
 
 export PATH="$TOOLS:$PATH"
+export LDAI_RUNTIME_FILE="$TOOLS/runtime-x86_64"  # appimagetool would otherwise download it itself
 export APPIMAGE_EXTRACT_AND_RUN=1   # no FUSE needed to run linuxdeploy itself
 export DEPLOY_GTK_VERSION=4
 export NO_STRIP=1                   # newer toolchains emit sections linuxdeploy's strip can't handle
