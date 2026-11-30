@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::{cairo, gdk, glib, pango};
+use gtk::{cairo, gdk, gio, glib, pango};
 use ken_core::Time;
 use ken_core::model::{ClipId, MediaId, NUM_TRACKS, Project, snap_span, snap_to};
 
@@ -102,6 +102,10 @@ pub struct Timeline {
     syncing: Cell<bool>,
     pointer_x: Cell<f64>,
     volume_before: RefCell<Option<Project>>,
+    /// Right-click menu, and where "Paste" from it puts the clip.
+    menu: gtk::PopoverMenu,
+    paste_here: gio::SimpleAction,
+    menu_at: Cell<(usize, Time)>,
 }
 
 fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
@@ -210,6 +214,12 @@ fn tick_label(t: f64, major: f64) -> String {
     }
 }
 
+impl Drop for Timeline {
+    fn drop(&mut self) {
+        self.menu.unparent();
+    }
+}
+
 impl Timeline {
     pub fn new(shared: Rc<Shared>) -> Rc<Self> {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -273,6 +283,15 @@ impl Timeline {
         body.append(&canvas_col);
         root.append(&body);
 
+        let menu = gtk::PopoverMenu::from_model(None::<&gio::MenuModel>);
+        menu.set_parent(&area);
+        menu.set_has_arrow(false);
+        menu.set_halign(gtk::Align::Start);
+        let paste_here = gio::SimpleAction::new("paste-here", None);
+        let group = gio::SimpleActionGroup::new();
+        group.add_action(&paste_here);
+        area.insert_action_group("timeline", Some(&group));
+
         let tl = Rc::new(Self {
             root,
             area,
@@ -291,6 +310,9 @@ impl Timeline {
             syncing: Cell::new(false),
             pointer_x: Cell::new(0.0),
             volume_before: RefCell::new(None),
+            menu,
+            paste_here,
+            menu_at: Cell::new((0, Time::ZERO)),
         });
 
         tl.connect_toolbar(&zoom_out, &zoom_in, &zoom_fit);
@@ -608,6 +630,26 @@ impl Timeline {
         });
         self.area.add_controller(drag);
 
+        // Right click: Cut / Copy / Paste / Delete.
+        let context = gtk::GestureClick::new();
+        context.set_button(gdk::BUTTON_SECONDARY);
+        let weak = Rc::downgrade(self);
+        context.connect_pressed(move |g, _, x, y| {
+            if let Some(tl) = weak.upgrade() {
+                g.set_state(gtk::EventSequenceState::Claimed);
+                tl.area.grab_focus();
+                tl.show_menu(x, y);
+            }
+        });
+        self.area.add_controller(context);
+        let weak = Rc::downgrade(self);
+        self.paste_here.connect_activate(move |_, _| {
+            if let Some(tl) = weak.upgrade() {
+                let (track, at) = tl.menu_at.get();
+                tl.shared.paste_at(track, at);
+            }
+        });
+
         // Hover cursor.
         let motion = gtk::EventControllerMotion::new();
         let weak = Rc::downgrade(self);
@@ -697,6 +739,45 @@ impl Timeline {
             true
         });
         self.area.add_controller(drop);
+    }
+
+    fn show_menu(&self, x: f64, y: f64) {
+        let Some(track) = Self::track_at(y) else { return };
+        if !matches!(self.ia.borrow().drag, Drag::None) {
+            return;
+        }
+        let on_clip = match self.hit(x, y) {
+            Hit::Clip { clip, .. } => {
+                self.shared.select(Some(clip));
+                true
+            }
+            _ => false,
+        };
+        self.menu_at.set((track, self.x_to_time(x)));
+        self.paste_here.set_enabled(self.shared.can_paste());
+
+        let item = |label: &str, action: &str, accel: &str| {
+            let item = gio::MenuItem::new(Some(label), Some(action));
+            item.set_attribute_value("accel", Some(&accel.to_variant()));
+            item
+        };
+        let menu = gio::Menu::new();
+        if on_clip {
+            let edit = gio::Menu::new();
+            edit.append_item(&item("Cu_t", "app.cut-clip", "<Control>x"));
+            edit.append_item(&item("_Copy", "app.copy-clip", "<Control>c"));
+            edit.append_item(&item("_Paste", "timeline.paste-here", "<Control>v"));
+            menu.append_section(None, &edit);
+            let delete = gio::Menu::new();
+            delete.append_item(&item("_Delete", "app.delete-clip", "Delete"));
+            menu.append_section(None, &delete);
+        } else {
+            menu.append_item(&item("_Paste", "timeline.paste-here", "<Control>v"));
+        }
+        self.menu.set_menu_model(Some(&menu));
+        self.menu
+            .set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        self.menu.popup();
     }
 
     fn drop_position(&self, media: MediaId, x: f64, y: f64) -> Option<(usize, Time, Time)> {

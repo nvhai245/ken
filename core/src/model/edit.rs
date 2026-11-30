@@ -103,6 +103,26 @@ impl Project {
         Ok(self.tracks[ti].clips.remove(ci))
     }
 
+    /// Paste a copy of `clip` (same media and trim, new id) on `track` as
+    /// close to `start` as possible without overlapping other clips.
+    pub fn paste_clip(&mut self, track: usize, clip: &Clip, start: Time) -> Result<ClipId, EditError> {
+        if track >= self.tracks.len() {
+            return Err(EditError::BadTrack);
+        }
+        if self.media(clip.media).is_none() {
+            return Err(EditError::UnknownMedia);
+        }
+        let start = fit_in_gap(&self.tracks[track], None, start, clip.duration());
+        let id = self.alloc_id();
+        self.tracks[track].clips.push(Clip {
+            id,
+            start,
+            ..clip.clone()
+        });
+        self.sort_track(track);
+        Ok(id)
+    }
+
     /// Drag the start of the export range, keeping it before the end.
     pub fn set_range_start(&mut self, t: Time) {
         let (_, end) = self.export_range();
@@ -236,6 +256,39 @@ mod tests {
         let b = p.add_clip(0, m, s(3)).unwrap();
         assert_eq!(p.clip(a).unwrap().start, s(0));
         assert_eq!(p.clip(b).unwrap().start, s(10));
+    }
+
+    #[test]
+    fn paste_keeps_trim_and_avoids_overlap() {
+        let mut p = Project::new();
+        let m = p.add_media(info("a.mp4", 10, true)).unwrap();
+        let a = p.add_clip(0, m, s(0)).unwrap();
+        p.trim_start(a, s(2)).unwrap();
+        p.trim_end(a, s(6)).unwrap();
+        let copied = p.clip(a).unwrap().clone();
+        assert_eq!((copied.src_in, copied.src_out), (s(2), s(6)));
+
+        // Pasting on top of the original lands in the nearest gap: [0,2) is too
+        // small for the 4s clip, so right after it.
+        let b = p.paste_clip(0, &copied, s(3)).unwrap();
+        assert_ne!(a, b);
+        let pasted = p.clip(b).unwrap();
+        assert_eq!((pasted.start, pasted.src_in, pasted.src_out), (s(6), s(2), s(6)));
+        let order: Vec<_> = p.tracks[0].clips.iter().map(|c| c.id).collect();
+        assert_eq!(order, vec![a, b]);
+
+        // Another track, at the asked position.
+        let c = p.paste_clip(3, &copied, s(1)).unwrap();
+        assert_eq!(p.locate_clip(c), Some((3, 0)));
+        assert_eq!(p.clip(c).unwrap().start, s(1));
+
+        // Works after the original is gone (cut), not after its media is.
+        p.remove_clip(a).unwrap();
+        let d = p.paste_clip(0, &copied, s(0)).unwrap();
+        assert_eq!(p.clip(d).unwrap().start, s(0));
+        assert_eq!(p.paste_clip(NUM_TRACKS, &copied, s(0)), Err(EditError::BadTrack));
+        p.remove_media(m).unwrap();
+        assert_eq!(p.paste_clip(0, &copied, s(0)), Err(EditError::UnknownMedia));
     }
 
     #[test]
