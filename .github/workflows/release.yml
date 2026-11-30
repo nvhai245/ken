@@ -3,8 +3,6 @@ name: Release builds
 on:
   release:
     types: [published]
-  push: # TEMP: test builds on this branch
-    branches: [claude/github-action-appimage-build-d6kaqh]
   workflow_dispatch: # manual run: builds everything and keeps the files as workflow artifacts
 
 permissions:
