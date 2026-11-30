@@ -29,9 +29,9 @@ src/                  GTK app
   window.rs           window layout, actions/shortcuts, import, playback loop, debug hooks
   ui/                 media_bin, preview, timeline (custom-drawn), export_dialog
 data/                 .desktop, metainfo, app icons, gresource (style.css, symbolic icons)
-scripts/              fetch-ffmpeg.sh, build-appimage.sh, build-windows.sh
+scripts/              fetch-ffmpeg.sh, build-ffmpeg.sh, build-appimage.sh, build-windows.sh
 .github/workflows/    release.yml: on a published release, builds the AppImage + Windows zip and attaches them
-vendor/ffmpeg/<os>-<arch>/   bundled ffmpeg, shared build: bin/ + lib/ (gitignored, fetched by script)
+vendor/ffmpeg/<os>-<arch>/   bundled ffmpeg, shared build: bin/ + lib/ (gitignored; fetched or built by script)
 ```
 
 Rule of thumb: anything testable without a display belongs in `ken-core`. The `ken` crate should
@@ -40,7 +40,8 @@ only translate between widgets and core types.
 ## Build, test, run
 
 ```sh
-scripts/fetch-ffmpeg.sh          # once: downloads ffmpeg/ffprobe into vendor/ffmpeg/linux-x86_64
+scripts/fetch-ffmpeg.sh          # once: downloads a full ffmpeg/ffprobe build into vendor/ffmpeg/linux-x86_64
+scripts/build-ffmpeg.sh          # or: compiles the slim build the releases ship (codec -dev packages, nasm, patchelf)
 cargo build
 cargo test --workspace           # unit tests + integration tests (need ffmpeg)
 cargo clippy --workspace --all-targets
@@ -76,6 +77,9 @@ ffmpeg lookup order (`core/src/ffmpeg/locate.rs`): `KEN_FFMPEG_DIR` → exe dir 
 - **Playback**: cpal audio output is the master clock; the mixer fills a `Mutex<VecDeque<f32>>`
   ~250 ms ahead. Track gains are atomics so mute/volume apply live; structural edits restart playback.
   Video uses one `VideoStream` per top clip, prefetching the next one 800 ms before a cut.
+- **Bundled ffmpeg** (releases) is the slim build from `scripts/build-ffmpeg.sh`: native codecs/filters plus
+  x264, x265, LAME, Opus, libvpx, dav1d; no network, devices (except `lavfi`) or hwaccel. If Ken starts using an
+  ffmpeg feature that needs another external library, add it there; CI runs the core tests against that build.
 - **Export graph** (`export/graph.rs`) is pure and unit tested: one input per clip with `-ss/-t`,
   `color` base + bottom-up `overlay`, audio `adelay` + `amix normalize=0`. Encoders are checked
   against `ffmpeg -encoders` (`encoders.rs`); fall back gracefully and add a plan warning.

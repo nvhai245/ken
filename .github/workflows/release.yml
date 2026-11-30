@@ -34,13 +34,36 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential pkg-config ca-certificates curl git file xz-utils unzip \
-            libgtk-4-dev libadwaita-1-dev libasound2-dev librsvg2-common
+            libgtk-4-dev libadwaita-1-dev libasound2-dev librsvg2-common \
+            nasm patchelf libx264-dev libx265-dev libmp3lame-dev libopus-dev libvpx-dev libdav1d-dev zlib1g-dev
 
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+
+      # The slim ffmpeg links the system codec libraries, so their versions are part of the key.
+      - name: ffmpeg cache key
+        id: ffkey
+        shell: bash
+        run: |
+          libs=$(dpkg-query -W libx264-dev libx265-dev libmp3lame-dev libopus-dev libvpx-dev libdav1d-dev zlib1g-dev | sha256sum | cut -c1-16)
+          echo "key=ffmpeg-linux-${{ hashFiles('scripts/build-ffmpeg.sh') }}-$libs" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: ffcache
+        with:
+          path: vendor/ffmpeg/linux-x86_64
+          key: ${{ steps.ffkey.outputs.key }}
+
+      - name: Build ffmpeg
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        run: scripts/build-ffmpeg.sh
+
+      # The integration tests export with the slim ffmpeg, so a missing feature fails here.
+      - name: Test against the bundled ffmpeg
+        run: cargo test -p ken-core
 
       - name: Build AppImage
         run: scripts/build-appimage.sh
@@ -82,6 +105,31 @@ jobs:
             mingw-w64-ucrt-x86_64-gtk4
             mingw-w64-ucrt-x86_64-libadwaita
             mingw-w64-ucrt-x86_64-librsvg
+            make diffutils
+            mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-x264
+            mingw-w64-ucrt-x86_64-x265
+            mingw-w64-ucrt-x86_64-lame
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-libvpx
+            mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-zlib
+
+      - name: ffmpeg cache key
+        id: ffkey
+        run: |
+          libs=$(pacman -Q $(printf 'mingw-w64-ucrt-x86_64-%s ' x264 x265 lame opus libvpx dav1d zlib) | sha256sum | cut -c1-16)
+          echo "key=ffmpeg-windows-${{ hashFiles('scripts/build-ffmpeg.sh') }}-$libs" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: ffcache
+        with:
+          path: vendor/ffmpeg/windows-x86_64
+          key: ${{ steps.ffkey.outputs.key }}
+
+      - name: Build ffmpeg
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        run: scripts/build-ffmpeg.sh
 
       - name: Build zip
         run: scripts/build-windows.sh
