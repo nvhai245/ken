@@ -1,0 +1,141 @@
+name: Release builds
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: # manual run: builds everything and keeps the files as workflow artifacts
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        shell: bash
+        run: |
+          tag="${{ github.event.release.tag_name || github.ref_name }}"
+          tag="${tag#v}"
+          echo "version=${tag//\//-}" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    # Ubuntu runners ship libadwaita < 1.6; Debian trixie has GTK 4.18 / libadwaita 1.7.
+    container: debian:trixie
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential pkg-config ca-certificates curl git file xz-utils unzip \
+            libgtk-4-dev libadwaita-1-dev libasound2-dev librsvg2-common
+
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build AppImage
+        run: scripts/build-appimage.sh
+
+      - name: Rename
+        shell: bash
+        run: |
+          file="Ken-${{ needs.version.outputs.version }}-linux-x86_64.AppImage"
+          mv Ken-x86_64.AppImage "$file"
+          sha256sum "$file" > "$file.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: Ken-*-linux-x86_64.AppImage*
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - run: git config --global core.autocrlf false
+        shell: pwsh
+
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git zip unzip
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-librsvg
+
+      - name: Build zip
+        run: scripts/build-windows.sh
+
+      # Unzip and launch the packaged app outside MSYS2 (so only bundled DLLs can be found)
+      # with test media, and save a screenshot of the window.
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          Expand-Archive Ken-windows-x86_64-portable.zip -DestinationPath smoke
+          $ff = "smoke\Ken\ffmpeg.exe"
+          & $ff -hide_banner -loglevel error -f lavfi -i testsrc=size=640x360:rate=30 -f lavfi -i sine=frequency=440 -t 3 -pix_fmt yuv420p -shortest smoke\test.mp4
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          $env:KEN_DEBUG_AUTOPLACE = "1"
+          $env:KEN_DEBUG_SNAPSHOT = "$PWD\smoke\window.png"
+          $env:KEN_DEBUG_SNAPSHOT_DELAY = "4000"
+          $p = Start-Process smoke\Ken\ken.exe -ArgumentList "$PWD\smoke\test.mp4" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "ken.exe did not exit within 60 s" }
+          if (-not (Test-Path smoke\window.png)) { throw "no screenshot (exit code $($p.ExitCode))" }
+          Write-Host "ken.exe exited with $($p.ExitCode); screenshot saved"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshot
+          path: smoke/window.png
+          if-no-files-found: ignore
+
+      - name: Rename
+        run: |
+          file="Ken-${{ needs.version.outputs.version }}-windows-x86_64-portable.zip"
+          mv Ken-windows-x86_64-portable.zip "$file"
+          sha256sum "$file" > "$file.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Ken-*-windows-x86_64-portable.zip*
+          if-no-files-found: error
+
+  upload:
+    if: github.event_name == 'release'
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" Ken-* --clobber \
+            --repo "${{ github.repository }}"

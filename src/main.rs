@@ -1,5 +1,8 @@
 //! Ken — a lightweight video/audio trimmer and merger for GNOME.
 
+// No console window next to the app in Windows release builds.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod state;
 mod ui;
 mod window;

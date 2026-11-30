@@ -29,7 +29,8 @@ src/                  GTK app
   window.rs           window layout, actions/shortcuts, import, playback loop, debug hooks
   ui/                 media_bin, preview, timeline (custom-drawn), export_dialog
 data/                 .desktop, metainfo, app icons, gresource (style.css, symbolic icons)
-scripts/              fetch-ffmpeg.sh, build-appimage.sh
+scripts/              fetch-ffmpeg.sh, build-appimage.sh, build-windows.sh
+.github/workflows/    release.yml: on a published release, builds the AppImage + Windows zip and attaches them
 vendor/ffmpeg/<os>-<arch>/   bundled ffmpeg (gitignored, fetched by script)
 ```
 
@@ -46,6 +47,7 @@ cargo clippy --workspace --all-targets
 cargo fmt --all                  # rustfmt.toml: max_width = 120
 cargo run -- file1.mp4 file2.mp3 # imports the given files
 scripts/build-appimage.sh        # release AppImage → Ken-x86_64.AppImage (downloads linuxdeploy)
+scripts/build-windows.sh         # in an MSYS2 UCRT64 shell: Ken-windows-x86_64-portable.zip
 ```
 
 System deps (Debian/Ubuntu): `build-essential pkg-config libgtk-4-dev libadwaita-1-dev libasound2-dev`.
