@@ -31,7 +31,7 @@ src/                  GTK app
 data/                 .desktop, metainfo, app icons, gresource (style.css, symbolic icons)
 scripts/              fetch-ffmpeg.sh, build-appimage.sh, build-windows.sh
 .github/workflows/    release.yml: on a published release, builds the AppImage + Windows zip and attaches them
-vendor/ffmpeg/<os>-<arch>/   bundled ffmpeg (gitignored, fetched by script)
+vendor/ffmpeg/<os>-<arch>/   bundled ffmpeg, shared build: bin/ + lib/ (gitignored, fetched by script)
 ```
 
 Rule of thumb: anything testable without a display belongs in `ken-core`. The `ken` crate should
@@ -54,7 +54,7 @@ System deps (Debian/Ubuntu): `build-essential pkg-config libgtk-4-dev libadwaita
 Rust edition 2024 (`gen` is a reserved keyword).
 
 ffmpeg lookup order (`core/src/ffmpeg/locate.rs`): `KEN_FFMPEG_DIR` → exe dir → `exe_dir/../lib/ken`
-→ `$APPDIR/usr/bin` → `vendor/ffmpeg/<os>-<arch>` (debug builds) → `PATH` (warns).
+→ `$APPDIR/usr/bin` → `vendor/ffmpeg/<os>-<arch>/bin` (debug builds) → `PATH` (warns).
 
 ## Key design rules
 

@@ -50,7 +50,7 @@ cargo run
 Debug builds look for ffmpeg in this order:
 1. `$KEN_FFMPEG_DIR`
 2. next to the executable
-3. `vendor/ffmpeg/<platform>/`
+3. `vendor/ffmpeg/<platform>/bin/` (shared build from `scripts/fetch-ffmpeg.sh`)
 4. `PATH` (with a warning)
 
 Release builds skip the `vendor/` step.
