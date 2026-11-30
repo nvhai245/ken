@@ -26,3 +26,4 @@ rustc-ice-*.txt
 # Ken
 /vendor/
 *.AppImage
+/Ken-*.zip
