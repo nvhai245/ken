@@ -76,6 +76,8 @@ fn find() -> Result<Tools> {
         let vendor = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../vendor/ffmpeg")
             .join(platform_dir());
+        candidates.push((vendor.join("bin"), Source::Vendor));
+        // Layout of older fetch-ffmpeg.sh runs (static binaries, no bin/).
         candidates.push((vendor, Source::Vendor));
     }
     if let Some(path) = env::var_os("PATH") {

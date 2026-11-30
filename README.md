@@ -43,17 +43,24 @@ Requirements (Debian/Ubuntu names):
 ```sh
 sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev libasound2-dev
 curl https://sh.rustup.rs -sSf | sh        # Rust stable
-scripts/fetch-ffmpeg.sh                     # static GPL ffmpeg/ffprobe -> vendor/
+scripts/fetch-ffmpeg.sh                     # full GPL ffmpeg/ffprobe build -> vendor/
 cargo run
 ```
 
 Debug builds look for ffmpeg in this order:
 1. `$KEN_FFMPEG_DIR`
 2. next to the executable
-3. `vendor/ffmpeg/<platform>/`
+3. `vendor/ffmpeg/<platform>/bin/` (shared build from `scripts/fetch-ffmpeg.sh`)
 4. `PATH` (with a warning)
 
 Release builds skip the `vendor/` step.
+
+The release packages ship a slim ffmpeg instead, compiled by
+`scripts/build-ffmpeg.sh` (see the script for the packages it needs). It keeps
+all of ffmpeg's built-in codecs, formats and filters plus x264, x265, LAME,
+Opus, libvpx and dav1d, and leaves out network protocols, capture devices,
+hardware acceleration and other external libraries. To develop against it, run
+it instead of `fetch-ffmpeg.sh`.
 
 ```sh
 cargo test --workspace     # unit tests + ffmpeg integration tests

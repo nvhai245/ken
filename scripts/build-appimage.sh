@@ -12,14 +12,22 @@ BUILD="$ROOT/target/appimage"
 APPDIR="$BUILD/AppDir"
 TOOLS="$BUILD/tools"
 
-[[ -x "$FF/ffmpeg" && -x "$FF/ffprobe" ]] || "$ROOT/scripts/fetch-ffmpeg.sh"
+[[ -x "$FF/bin/ffmpeg" && -x "$FF/bin/ffprobe" ]] || "$ROOT/scripts/fetch-ffmpeg.sh"
 
 cargo build --release
 
 rm -rf "$APPDIR"
 install -Dm755 target/release/ken            "$APPDIR/usr/bin/ken"
-install -Dm755 "$FF/ffmpeg"                  "$APPDIR/usr/bin/ffmpeg"
-install -Dm755 "$FF/ffprobe"                 "$APPDIR/usr/bin/ffprobe"
+install -Dm755 "$FF/bin/ffmpeg"              "$APPDIR/usr/bin/ffmpeg"
+install -Dm755 "$FF/bin/ffprobe"             "$APPDIR/usr/bin/ffprobe"
+# Shared ffmpeg libraries, under their soname (libavcodec.so.63); the binaries
+# find them through RPATH $ORIGIN/../lib.
+for so in "$FF"/lib/*.so.*; do
+  name=$(basename "$so")
+  if [[ "$name" =~ \.so\.[0-9]+$ ]]; then
+    install -Dm755 "$so" "$APPDIR/usr/lib/$name"
+  fi
+done
 install -Dm644 "data/$APP_ID.desktop"        "$APPDIR/usr/share/applications/$APP_ID.desktop"
 install -Dm644 "data/$APP_ID.metainfo.xml"   "$APPDIR/usr/share/metainfo/$APP_ID.metainfo.xml"
 install -Dm644 "data/icons/hicolor/scalable/apps/$APP_ID.svg" \
@@ -51,6 +59,8 @@ export LDAI_RUNTIME_FILE="$TOOLS/runtime-x86_64"  # appimagetool would otherwise
 export APPIMAGE_EXTRACT_AND_RUN=1   # no FUSE needed to run linuxdeploy itself
 export DEPLOY_GTK_VERSION=4
 export NO_STRIP=1                   # newer toolchains emit sections linuxdeploy's strip can't handle
+# Lets linuxdeploy resolve the ffmpeg libraries' dependencies on each other.
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 LD=("$TOOLS/linuxdeploy-x86_64.AppImage" --appdir "$APPDIR"
     --executable "$APPDIR/usr/bin/ken"

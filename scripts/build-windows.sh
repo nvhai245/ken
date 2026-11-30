@@ -6,7 +6,7 @@
 #   pacman -S --needed git zip unzip mingw-w64-ucrt-x86_64-{rust,gcc,pkgconf,gtk4,libadwaita,librsvg}
 #
 # Layout (flat, so GLib/GTK treat the folder as their install prefix):
-#   Ken/ken.exe, *.dll, ffmpeg.exe, ffprobe.exe
+#   Ken/ken.exe, *.dll, ffmpeg.exe, ffprobe.exe (+ ffmpeg's avcodec-*.dll etc.)
 #   Ken/lib/gdk-pixbuf-2.0/   image loaders (SVG icons)
 #   Ken/share/                GSettings schemas, icon themes, licenses
 set -euo pipefail
@@ -22,13 +22,15 @@ OUT="$DIST/Ken"
 ZIP="Ken-windows-x86_64-portable.zip"
 
 [[ -d "$PREFIX/bin" ]] || { echo "run this from an MSYS2 UCRT64 shell" >&2; exit 1; }
-[[ -f "$FF/ffmpeg.exe" && -f "$FF/ffprobe.exe" ]] || PLATFORM=windows-x86_64 "$ROOT/scripts/fetch-ffmpeg.sh"
+[[ -f "$FF/bin/ffmpeg.exe" && -f "$FF/bin/ffprobe.exe" ]] || PLATFORM=windows-x86_64 "$ROOT/scripts/fetch-ffmpeg.sh"
 
 cargo build --release
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
-cp target/release/ken.exe "$FF/ffmpeg.exe" "$FF/ffprobe.exe" "$OUT/"
+cp target/release/ken.exe "$FF/bin/ffmpeg.exe" "$FF/bin/ffprobe.exe" "$OUT/"
+# Shared ffmpeg DLLs (avcodec-*.dll, ...) go next to ffmpeg.exe.
+find "$FF/bin" -maxdepth 1 -name '*.dll' -exec cp {} "$OUT/" \;
 
 # GTK data: pixbuf loaders, GSettings schemas, icon themes.
 PIXBUF=lib/gdk-pixbuf-2.0/2.10.0
