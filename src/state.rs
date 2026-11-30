@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gtk::{cairo, gdk};
 use ken_core::Time;
-use ken_core::model::{ClipId, History, MediaId, Project};
+use ken_core::model::{Clip, ClipId, History, MediaId, Project};
 
 /// What changed, so listeners can do the minimum amount of work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub enum Change {
     ScrubStart,
     /// The playhead drag finished.
     ScrubEnd,
-    /// The selected clip changed.
+    /// The selected clip or the clipboard changed.
     Selection,
     /// Zoom / snapping / scroll changed (redraw only).
     View,
@@ -43,6 +43,8 @@ pub struct AppState {
     pub project: Project,
     pub history: History,
     pub selected: Option<ClipId>,
+    /// Copied clip and the track it was copied from.
+    pub clipboard: Option<(usize, Clip)>,
     pub playhead: Time,
     pub playing: bool,
     pub snapping: bool,
@@ -71,6 +73,7 @@ impl Shared {
                 project: Project::new(),
                 history: History::default(),
                 selected: None,
+                clipboard: None,
                 playhead: Time::ZERO,
                 playing: false,
                 snapping: true,
@@ -143,6 +146,54 @@ impl Shared {
         if changed {
             self.notify(Change::Selection);
         }
+    }
+
+    /// Put the selected clip on the clipboard. Returns whether there was one.
+    pub fn copy_selected(&self) -> bool {
+        let copied = {
+            let mut s = self.state.borrow_mut();
+            let found = s
+                .selected
+                .and_then(|id| s.project.locate_clip(id))
+                .map(|(ti, ci)| (ti, s.project.tracks[ti].clips[ci].clone()));
+            found.map(|c| s.clipboard = Some(c)).is_some()
+        };
+        if copied {
+            self.notify(Change::Selection);
+        }
+        copied
+    }
+
+    /// Whether there is a clip to paste (its media may have been removed since).
+    pub fn can_paste(&self) -> bool {
+        let s = self.state.borrow();
+        s.clipboard
+            .as_ref()
+            .is_some_and(|(_, c)| s.project.media(c.media).is_some())
+    }
+
+    /// Track a keyboard paste goes to: the selected clip's, else the one the
+    /// clipboard clip was copied from.
+    pub fn paste_track(&self) -> Option<usize> {
+        let s = self.state.borrow();
+        let (from, _) = s.clipboard.as_ref()?;
+        Some(
+            s.selected
+                .and_then(|id| s.project.locate_clip(id))
+                .map_or(*from, |(t, _)| t),
+        )
+    }
+
+    /// Paste the clipboard clip on `track` as close to `at` as possible and
+    /// select it. Returns the pasted clip.
+    pub fn paste_at(&self, track: usize, at: Time) -> Option<Clip> {
+        let clip = self.state.borrow().clipboard.as_ref().map(|(_, c)| c.clone())?;
+        let pasted = self.edit(|s| {
+            let id = s.project.paste_clip(track, &clip, at).ok()?;
+            s.project.clip(id).cloned()
+        })?;
+        self.select(Some(pasted.id));
+        Some(pasted)
     }
 
     pub fn set_import_hook(&self, f: impl Fn(Vec<PathBuf>) + 'static) {

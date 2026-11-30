@@ -27,6 +27,8 @@ tracks is mixed.
 | <kbd>←</kbd> / <kbd>→</kbd> | Step one frame (<kbd>Shift</kbd>: one second) |
 | <kbd>Home</kbd> / <kbd>End</kbd> | Go to start / end |
 | <kbd>Delete</kbd> | Delete selected clip |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> | Copy / cut selected clip |
+| <kbd>Ctrl</kbd>+<kbd>V</kbd> | Paste at the playhead, on the selected clip's track (right-click a track to paste there) |
 | <kbd>S</kbd> | Toggle snapping |
 | <kbd>I</kbd> / <kbd>O</kbd> | Start / end the export range at the playhead |
 | <kbd>Alt</kbd>+<kbd>X</kbd> | Reset the export range |

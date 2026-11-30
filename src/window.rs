@@ -383,6 +383,9 @@ impl Ui {
         };
         set("export", !s.project.is_empty());
         set("delete-clip", s.selected.is_some());
+        set("copy-clip", s.selected.is_some());
+        set("cut-clip", s.selected.is_some());
+        set("paste-clip", self.shared.can_paste());
         set("undo", s.history.can_undo());
         set("redo", s.history.can_redo());
         set("play-pause", !s.project.is_empty());
@@ -722,6 +725,25 @@ impl Ui {
             });
             ui.shared.notify(Change::Selection);
         });
+        self.add_action(app, "copy-clip", &[], |ui| {
+            ui.shared.copy_selected();
+        });
+        self.add_action(app, "cut-clip", &[], |ui| {
+            if ui.shared.copy_selected()
+                && let Some(a) = ui.actions.borrow().get("delete-clip").cloned()
+            {
+                a.activate(None);
+            }
+        });
+        // Paste at the playhead, then move the playhead to the end of the
+        // pasted clip so that pasting again puts the next copy right after it.
+        self.add_action(app, "paste-clip", &[], |ui| {
+            let Some(track) = ui.shared.paste_track() else { return };
+            let at = ui.shared.state.borrow().playhead;
+            if let Some(clip) = ui.shared.paste_at(track, at) {
+                ui.shared.set_playhead(clip.end());
+            }
+        });
         self.add_action(app, "mark-in", &[], |ui| {
             ui.shared.edit(|s| s.project.mark_range_start(s.playhead));
         });
@@ -824,5 +846,30 @@ impl Ui {
             glib::Propagation::Stop
         });
         self.window.add_controller(keys);
+
+        // Ctrl+C / Ctrl+X / Ctrl+V for clips. Handled in the bubble phase (not
+        // as app accelerators) so that a focused text field keeps them.
+        let clip_keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        clip_keys.connect_key_pressed(move |_, key, _, mods| {
+            let Some(ui) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            let modifiers = mods & gtk::accelerator_get_default_mod_mask();
+            if modifiers != gdk::ModifierType::CONTROL_MASK || ui.window.visible_dialog().is_some() {
+                return glib::Propagation::Proceed;
+            }
+            let name = match key.to_lower() {
+                gdk::Key::c => "copy-clip",
+                gdk::Key::x => "cut-clip",
+                gdk::Key::v => "paste-clip",
+                _ => return glib::Propagation::Proceed,
+            };
+            if let Some(a) = ui.actions.borrow().get(name).cloned() {
+                a.activate(None);
+            }
+            glib::Propagation::Stop
+        });
+        self.window.add_controller(clip_keys);
     }
 }
